@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 분자 상호작용 및 상전이 시뮬레이터</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Three.js 및 OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow-x: hidden;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #161b22;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #30363d;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #8b949e;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col md:flex-row">
+
+    <!-- 왼쪽 제어 및 정보 패널 -->
+    <div class="w-full md:w-[450px] bg-[#161b22] border-r border-[#30363d] flex flex-col h-full overflow-y-auto shrink-0">
+        <!-- 헤더 -->
+        <div class="p-6 border-b border-[#30363d] bg-[#0d1117]">
+            <div class="flex items-center gap-3 mb-2">
+                <div class="bg-blue-600 text-white p-2 rounded-lg text-lg shadow-lg">
+                    <i class="fa-solid fa-atom"></i>
+                </div>
+                <h1 class="text-xl font-extrabold text-white tracking-tight">Quantum Intermolecular Lab</h1>
+            </div>
+            <p class="text-xs text-gray-400">분자간 인력, 쌍극자 모멘트 및 3차원 상전이 시뮬레이션</p>
+        </div>
+
+        <!-- 분자 선택 -->
+        <div class="p-5 border-b border-[#30363d]">
+            <label class="block text-sm font-semibold text-gray-300 mb-2">
+                <i class="fa-solid fa-vial mr-1 text-blue-400"></i> 분자(Substance) 선택
+            </label>
+            <select id="substance-select" class="w-full bg-[#0d1117] border border-[#30363d] text-white rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500 transition cursor-pointer">
+                <option value="H2O">물 (H₂O) - 수소 결합 & 굽은형</option>
+                <option value="HCl">염화수소 (HCl) - 쌍극자-쌍극자 힘 & 선형</option>
+                <option value="CO2">이산화탄소 (CO₂) - 무극성 (분산력) & 선형</option>
+                <option value="CH4">메테인 (CH₄) - 무극성 (분산력) & 정사면체</option>
+            </select>
+        </div>
+
+        <!-- 환경 매개변수 조절 -->
+        <div class="p-5 border-b border-[#30363d] space-y-5">
+            <h3 class="text-sm font-semibold text-gray-300">
+                <i class="fa-solid fa-sliders mr-1 text-blue-400"></i> 시뮬레이션 환경 제어
+            </h3>
+            
+            <!-- 온도 조절 -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-gray-400">계의 온도 (Temperature)</span>
+                    <span id="temp-val" class="font-bold text-orange-400">100 K</span>
+                </div>
+                <input type="range" id="temp-slider" min="10" max="600" value="100" step="5" class="w-full accent-orange-500 bg-[#30363d] h-2 rounded-lg appearance-none cursor-pointer">
+                <div class="flex justify-between text-[10px] text-gray-500 mt-1">
+                    <span>극저온 (10K)</span>
+                    <span>상온 (298K)</span>
+                    <span>고온 (600K)</span>
+                </div>
+            </div>
+
+            <!-- 용기 부피 (압력 효과) -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-gray-400">용기 부피 (Volume / Pressure)</span>
+                    <span id="volume-val" class="font-bold text-blue-400">100%</span>
+                </div>
+                <input type="range" id="volume-slider" min="50" max="150" value="100" class="w-full accent-blue-500 bg-[#30363d] h-2 rounded-lg appearance-none cursor-pointer">
+                <div class="flex justify-between text-[10px] text-gray-500 mt-1">
+                    <span>고압 (좁음)</span>
+                    <span>표준</span>
+                    <span>저압 (넓음)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 뷰어 옵션 토글 -->
+        <div class="p-5 border-b border-[#30363d] space-y-3">
+            <h3 class="text-sm font-semibold text-gray-300">
+                <i class="fa-solid fa-eye mr-1 text-blue-400"></i> 시각화 옵션
+            </h3>
+            <div class="grid grid-cols-2 gap-2">
+                <button id="toggle-dipole" class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30 transition">
+                    <i class="fa-solid fa-arrows-left-right"></i> 쌍극자 모멘트
+                </button>
+                <button id="toggle-forces" class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold bg-green-600/20 text-green-300 border border-green-500/30 hover:bg-green-600/30 transition">
+                    <i class="fa-solid fa-circle-nodes"></i> 분자간 인력 (선)
+                </button>
+                <button id="toggle-box" class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold bg-purple-600/20 text-purple-300 border border-purple-500/30 hover:bg-purple-600/30 transition">
+                    <i class="fa-regular fa-square"></i> 가상의 용기
+                </button>
+                <button id="reset-sim" class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold bg-red-600/20 text-red-300 border border-red-500/30 hover:bg-red-600/30 transition">
+                    <i class="fa-solid fa-rotate"></i> 물리 초기화
+                </button>
+            </div>
+        </div>
+
+        <!-- 물리 데이터 리얼타임 대시보드 -->
+        <div class="p-5 border-b border-[#30363d] bg-[#0d1117]/50 space-y-3">
+            <h3 class="text-sm font-semibold text-gray-300">
+                <i class="fa-solid fa-chart-simple mr-1 text-blue-400"></i> 상태 분석 대시보드
+            </h3>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-[#161b22] p-3 rounded-lg border border-[#30363d] text-center">
+                    <span class="block text-[10px] text-gray-400">현재 물질 상태</span>
+                    <span id="phase-badge" class="inline-block mt-1 px-3 py-1 text-xs font-bold rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">고체 (Solid)</span>
+                </div>
+                <div class="bg-[#161b22] p-3 rounded-lg border border-[#30363d] text-center">
+                    <span class="block text-[10px] text-gray-400">결합수 (Active IMF)</span>
+                    <span id="imf-count" class="text-lg font-black text-green-400">0</span>
+                </div>
+                <div class="bg-[#161b22] p-3 rounded-lg border border-[#30363d] text-center col-span-2">
+                    <span class="block text-[10px] text-gray-400">분자 평균 속도</span>
+                    <div class="flex items-center justify-center gap-1 mt-1">
+                        <span id="avg-speed" class="text-base font-black text-orange-400">0.00</span>
+                        <span class="text-xs text-gray-400">m/s (정규화)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 분자 상세 정보 분석 패널 -->
+        <div class="p-6 space-y-4 flex-grow">
+            <h3 class="text-sm font-bold text-white border-l-4 border-blue-500 pl-2">화학적 해설 & 퀀텀 데이터</h3>
+            
+            <div id="info-card" class="bg-[#0d1117] p-4 rounded-xl border border-[#30363d] space-y-3 text-sm">
+                <!-- 정보가 동적으로 채워집니다 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 오른쪽 3D 시뮬레이션 및 데이터 시각화 뷰어 -->
+    <div class="flex-grow flex flex-col h-full relative">
+        <!-- 3D 뷰포트 -->
+        <div id="canvas-container" class="flex-grow w-full h-full relative bg-[#090d13]">
+            <!-- 로딩 마스크 -->
+            <div id="loading-spinner" class="absolute inset-0 flex items-center justify-center bg-[#090d13] z-50 transition-opacity duration-500">
+                <div class="text-center">
+                    <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+                    <p class="text-sm text-gray-400">분자 물리 모델 불러오는 중...</p>
+                </div>
+            </div>
+
+            <!-- 시뮬레이션 3D HUD 정보 -->
+            <div class="absolute top-4 left-4 z-10 bg-[#161b22]/90 backdrop-blur-md p-4 rounded-xl border border-[#30363d]/80 text-xs shadow-2xl max-w-sm pointer-events-none">
+                <div class="flex items-center gap-2 mb-2 font-bold text-white">
+                    <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+                    <span>실시간 물리 상호작용 정보</span>
+                </div>
+                <p class="text-gray-400 leading-relaxed">
+                    마우스 <span class="text-blue-400 font-semibold">드래그</span>로 카메라를 회전하고, <span class="text-blue-400 font-semibold">휠</span>을 굴려 줌인/아웃할 수 있습니다. 온도를 급격히 바꾸며 분자간 거리를 조절해 보세요.
+                </p>
+                <div class="mt-3 pt-2 border-t border-[#30363d] flex gap-4 text-[10px]">
+                    <span class="flex items-center gap-1 text-red-400"><span class="w-2 h-2 rounded-full bg-red-500"></span> 산소/염소/탄소</span>
+                    <span class="flex items-center gap-1 text-gray-300"><span class="w-2 h-2 rounded-full bg-white border border-gray-400"></span> 수소</span>
+                </div>
+            </div>
+
+            <!-- 캔버스 DOM 장착점 -->
+            <div id="three-canvas" class="w-full h-full"></div>
+        </div>
+    </div>
+
+    <!-- 화학 데이터 사전 정의 -->
+    <script>
+        const SUBSTANCE_DATA = {
+            H2O: {
+                name: "물 (Water, H₂O)",
+                geometry: "굽은형 (Bent, ~104.5°)",
+                hybridization: "sp³",
+                dipole: "1.85 D (매우 강한 극성)",
+                imfType: "수소 결합 (Hydrogen Bonding)",
+                imfDescription: "수소 결합은 분자간 결합 중 가장 강력한 인력입니다. 산소(O)의 큰 전기음성도 차이로 인해 인접한 물 분자의 H 원자와 고밀도 인력이 형성되어 녹는점과 끓는점이 비정상적으로 높습니다. 저온에서 육각 격자 구조를 이룹니다.",
+                boilingPoint: "373.15 K (100 °C)",
+                meltingPoint: "273.15 K (0 °C)",
+                strength: "상",
+                polar: true
+            },
+            HCl: {
+                name: "염화수소 (Hydrogen Chloride, HCl)",
+                geometry: "선형 (Linear, 180°)",
+                hybridization: "없음 (이원자 분자)",
+                dipole: "1.08 D (극성)",
+                imfType: "쌍극자-쌍극자 힘 (Dipole-Dipole Interaction)",
+                imfDescription: "Cl 원자의 큰 전기음성도로 인해 H-Cl 간 공유 결합이 극성을 띱니다. 부분 음전하를 띤 Cl과 다른 분자의 부분 양전하를 띤 H 사이의 영구 쌍극자 정전기적 인력이 주된 힘입니다. 수소 결합보다는 상대적으로 약합니다.",
+                boilingPoint: "188.1 K (-85 °C)",
+                meltingPoint: "158.9 K (-114 °C)",
+                strength: "중",
+                polar: true
+            },
+            CO2: {
+                name: "이산화탄소 (Carbon Dioxide, CO₂)",
+                geometry: "선형 (Linear, 180°)",
+                hybridization: "sp",
+                dipole: "0 D (무극성 - 대칭형 취소)",
+                imfType: "런던 분산력 (London Dispersion Force)",
+                imfDescription: "탄소와 산소의 결합 자체는 극성이지만, 분자가 완전 대칭 구조를 이루어 쌍극자 모멘트의 벡터 합이 0(무극성)이 됩니다. 극성을 띠지 않기 때문에 순간적인 전하 분포 치우침에 의한 미세한 분산력만 작용합니다.",
+                boilingPoint: "194.7 K (-78.5 °C, 승화점)",
+                meltingPoint: "216.6 K (-56.6 °C, 고압 필요)",
+                strength: "하",
+                polar: false
+            },
+            CH4: {
+                name: "메테인 (Methane, CH₄)",
+                geometry: "정사면체 (Tetrahedral, 109.5°)",
+                hybridization: "sp³",
+                dipole: "0 D (무극성)",
+                imfType: "런던 분산력 (London Dispersion Force)",
+                imfDescription: "대칭성이 매우 높은 사면체 구조를 이루어 무극성 분자입니다. 분자량이 매우 작아 분산력 크기가 매우 약하므로 끓는점이 대단히 낮으며, 상온에서 매우 안정한 가스로 존재하게 됩니다.",
+                boilingPoint: "111.6 K (-161.5 °C)",
+                meltingPoint: "90.7 K (-182.5 °C)",
+                strength: "최하",
+                polar: false
+            }
+        };
+
+        // UI 정보 업데이트 함수
+        function updateInfoCard(key) {
+            const data = SUBSTANCE_DATA[key];
+            const infoCard = document.getElementById('info-card');
+            
+            infoCard.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <span class="text-blue-400 font-extrabold text-base">${data.name}</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono">${data.hybridization}</span>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-[#30363d] text-xs">
+                    <div>
+                        <span class="text-gray-400 block text-[10px]">VSEPR 입체구조</span>
+                        <span class="text-white font-medium">${data.geometry}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 block text-[10px]">영구 쌍극자 모멘트</span>
+                        <span class="text-white font-medium">${data.dipole}</span>
+                    </div>
+                </div>
+
+                <div class="mt-2 pt-2 border-t border-[#30363d] text-xs">
+                    <span class="text-gray-400 block text-[10px]">지배적 분자간 인력</span>
+                    <span class="text-green-400 font-bold text-sm block mt-0.5">${data.imfType}</span>
+                    <p class="text-xs text-gray-300 mt-1 leading-relaxed">${data.imfDescription}</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-[#30363d] text-xs font-mono">
+                    <div class="bg-[#161b22] p-2 rounded">
+                        <span class="text-gray-400 text-[10px] block">융해점 (Melting Pt)</span>
+                        <span class="text-red-400 font-bold">${data.meltingPoint}</span>
+                    </div>
+                    <div class="bg-[#161b22] p-2 rounded">
+                        <span class="text-gray-400 text-[10px] block">비점 (Boiling Pt)</span>
+                        <span class="text-blue-400 font-bold">${data.boilingPoint}</span>
+                    </div>
+                </div>
+            `;
+        }
+    </script>
+
+    <!-- 물리 엔진 및 Three.js 메인 시뮬레이션 코드 -->
+    <script>
+        // 글로벌 상태 변수
+        let scene, camera, renderer, controls;
+        let molecules = [];
+        let config = {
+            substance: 'H2O',
+            temp: 100, // Kelvin
+            volume: 100, // 50 ~ 150
+            showDipole: true,
+            showForces: true,
+            showBox: true,
+            containerSize: 18 // 가상의 바운딩 박스 크기
+        };
+
+        // 색상 상수 정의
+        const COLORS = {
+            O: 0xff4d4d,  // Oxygen (적색)
+            H: 0xf0f0f0,  // Hydrogen (백색)
+            Cl: 0x47d147, // Chlorine (녹색)
+            C: 0x666666,  // Carbon (회색)
+            Bond: 0xaaaaaa,
+            Dipole: 0x3b82f6, // 파란색 화살표
+            IMF_HBond: 0x00f0ff, // 수소 결합 (시안)
+            IMF_Dipole: 0x3b82f6, // 쌍극자 힘 (블루)
+            IMF_Dispersion: 0xf59e0b // 분산력 (골드)
+        };
+
+        // 분자 개수
+        const MOLECULE_COUNT = 32;
+        let lineSegments = []; // 인력 점선을 관리하는 배열
+
+        // DOM 로드 완료 후 실행
+        window.onload = function() {
+            initThree();
+            setupEventListeners();
+            createMolecules();
+            animate();
+            
+            // 로딩 종료
+            document.getElementById('loading-spinner').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('loading-spinner').style.display = 'none';
+            }, 500);
+        };
+
+        // Three.js 씬 초기화
+        function initThree() {
+            const container = document.getElementById('three-canvas');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            // Scene
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x090d13, 0.012);
+
+            // Camera
+            camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+            camera.position.set(0, 18, 32);
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setClearColor(scene.fog.color);
+            container.appendChild(renderer.domElement);
+
+            // Controls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxDistance = 80;
+            controls.minDistance = 5;
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight1.position.set(10, 20, 15);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0x3b82f6, 0.3); // 연한 푸른빛 포인트 라이트
+            dirLight2.position.set(-10, -10, -10);
+            scene.add(dirLight2);
+
+            // 가상의 바운딩 실린더/박스 생성
+            recreateBoundingBox();
+
+            // 리사이즈 이벤트 처리
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function recreateBoundingBox() {
+            // 기존 상자 존재 시 제거
+            const existingBox = scene.getObjectByName("boundaryBox");
+            if (existingBox) scene.remove(existingBox);
+
+            if (!config.showBox) return;
+
+            const boxRadius = config.containerSize * (config.volume / 100);
+            const boxGeo = new THREE.BoxGeometry(boxRadius * 2, boxRadius * 2, boxRadius * 2);
+            const edges = new THREE.EdgesGeometry(boxGeo);
+            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x30363d, linewidth: 1 }));
+            line.name = "boundaryBox";
+            scene.add(line);
+        }
+
+        // 창 크기 변경 시 대응
+        function onWindowResize() {
+            const container = document.getElementById('three-canvas');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        // 각 물질별 단일 분자 3D 객체 생성 유틸리티
+        function createMoleculeMesh(type) {
+            const group = new THREE.Group();
+            
+            // 전구체 및 셰이더 지오메트리 재활용
+            const sphereGeoSm = new THREE.SphereGeometry(0.35, 16, 16); // H
+            const sphereGeoLg = new THREE.SphereGeometry(0.6, 16, 16);  // O, Cl, C
+            
+            const matH = new THREE.MeshPhongMaterial({ color: COLORS.H, shininess: 80 });
+            const matO = new THREE.MeshPhongMaterial({ color: COLORS.O, shininess: 80 });
+            const matCl = new THREE.MeshPhongMaterial({ color: COLORS.Cl, shininess: 80 });
+            const matC = new THREE.MeshPhongMaterial({ color: COLORS.C, shininess: 80 });
+            const matBond = new THREE.MeshPhongMaterial({ color: COLORS.Bond });
+
+            let atomData = []; // {mesh, charge, relPos} 로컬 위치 저장용
+
+            if (type === 'H2O') {
+                // 굽은형 구조 (O가 중심, H 두 개가 104.5도 각도)
+                const oMesh = new THREE.Mesh(sphereGeoLg, matO);
+                group.add(oMesh);
+                atomData.push({ mesh: oMesh, charge: -0.42, name: 'O', relPos: new THREE.Vector3(0, 0, 0) });
+
+                const angle = (104.5 * Math.PI) / 180;
+                const bondDist = 0.96 * 0.9; // 조금 축소 조정
+                
+                const h1Pos = new THREE.Vector3(Math.sin(angle/2) * bondDist, -Math.cos(angle/2) * bondDist, 0);
+                const h1Mesh = new THREE.Mesh(sphereGeoSm, matH);
+                h1Mesh.position.copy(h1Pos);
+                group.add(h1Mesh);
+                atomData.push({ mesh: h1Mesh, charge: 0.21, name: 'H', relPos: h1Pos.clone() });
+
+                const h2Pos = new THREE.Vector3(-Math.sin(angle/2) * bondDist, -Math.cos(angle/2) * bondDist, 0);
+                const h2Mesh = new THREE.Mesh(sphereGeoSm, matH);
+                h2Mesh.position.copy(h2Pos);
+                group.add(h2Mesh);
+                atomData.push({ mesh: h2Mesh, charge: 0.21, name: 'H', relPos: h2Pos.clone() });
+
+                // 공유 결합 선 구현 (실린더)
+                createCylinderBond(group, new THREE.Vector3(0,0,0), h1Pos, matBond);
+                createCylinderBond(group, new THREE.Vector3(0,0,0), h2Pos, matBond);
+
+                // 분자 쌍극자 벡터 (H방향에서 O방향으로 향하는 대칭 벡터)
+                if (config.showDipole) {
+                    const dir = new THREE.Vector3(0, 1.2, 0); // 위를 가리키는 벡터
+                    const arrowHelper = new THREE.ArrowHelper(dir, new THREE.Vector3(0, -0.2, 0), 2.0, COLORS.Dipole, 0.4, 0.25);
+                    arrowHelper.name = "dipole";
+                    group.add(arrowHelper);
+                }
+
+            } else if (type === 'HCl') {
+                // 이원자 분자
+                const clMesh = new THREE.Mesh(sphereGeoLg, matCl);
+                group.add(clMesh);
+                atomData.push({ mesh: clMesh, charge: -0.18, name: 'Cl', relPos: new THREE.Vector3(0, 0, 0) });
+
+                const hPos = new THREE.Vector3(0, 1.2, 0);
+                const hMesh = new THREE.Mesh(sphereGeoSm, matH);
+                hMesh.position.copy(hPos);
+                group.add(hMesh);
+                atomData.push({ mesh: hMesh, charge: 0.18, name: 'H', relPos: hPos.clone() });
+
+                createCylinderBond(group, new THREE.Vector3(0,0,0), hPos, matBond);
+
+                if (config.showDipole) {
+                    const dir = new THREE.Vector3(0, -1, 0); // 극성 분자 (Cl 쪽이 부분음전하)
+                    const arrowHelper = new THREE.ArrowHelper(dir, new THREE.Vector3(0, 0.6, 0), 1.8, COLORS.Dipole, 0.4, 0.25);
+                    arrowHelper.name = "dipole";
+                    group.add(arrowHelper);
+                }
+
+            } else if (type === 'CO2') {
+                // 이산화탄소 대칭형 (O-C-O) 선형
+                const cMesh = new THREE.Mesh(sphereGeoLg, matC);
+                group.add(cMesh);
+                atomData.push({ mesh: cMesh, charge: 0.0, name: 'C', relPos: new THREE.Vector3(0, 0, 0) });
+
+                const o1Pos = new THREE.Vector3(1.1, 0, 0);
+                const o1Mesh = new THREE.Mesh(sphereGeoLg, matO);
+                o1Mesh.position.copy(o1Pos);
+                group.add(o1Mesh);
+                atomData.push({ mesh: o1Mesh, charge: 0.0, name: 'O', relPos: o1Pos.clone() });
+
+                const o2Pos = new THREE.Vector3(-1.1, 0, 0);
+                const o2Mesh = new THREE.Mesh(sphereGeoLg, matO);
+                o2Mesh.position.copy(o2Pos);
+                group.add(o2Mesh);
+                atomData.push({ mesh: o2Mesh, charge: 0.0, name: 'O', relPos: o2Pos.clone() });
+
+                createCylinderBond(group, new THREE.Vector3(0,0,0), o1Pos, matBond);
+                createCylinderBond(group, new THREE.Vector3(0,0,0), o2Pos, matBond);
+
+                // 무극성이므로 쌍극자 화살표를 표시하지 않음 (대신 좌우 개별 결합 쌍극자가 상쇄됨을 교육)
+
+            } else if (type === 'CH4') {
+                // 메테인 정사면체 구조
+                const cMesh = new THREE.Mesh(sphereGeoLg, matC);
+                group.add(cMesh);
+                atomData.push({ mesh: cMesh, charge: 0.0, name: 'C', relPos: new THREE.Vector3(0, 0, 0) });
+
+                // 정사면체 꼭짓점 좌표 산출 (C 중심)
+                const d = 0.85;
+                const vertices = [
+                    new THREE.Vector3(d, d, d),
+                    new THREE.Vector3(-d, -d, d),
+                    new THREE.Vector3(-d, d, -d),
+                    new THREE.Vector3(d, -d, -d)
+                ];
+
+                vertices.forEach(vPos => {
+                    const hMesh = new THREE.Mesh(sphereGeoSm, matH);
+                    hMesh.position.copy(vPos);
+                    group.add(hMesh);
+                    atomData.push({ mesh: hMesh, charge: 0.0, name: 'H', relPos: vPos.clone() });
+                    createCylinderBond(group, new THREE.Vector3(0,0,0), vPos, matBond);
+                });
+
+                // 대칭 구조로 알짜 쌍극자 모멘트 = 0
+            }
+
+            return { group, atoms: atomData };
+        }
+
+        // 두 구형 결합 사이 원통형 바 결합 지오메트리 생성
+        function createCylinderBond(group, p1, p2, material) {
+            const direction = new THREE.Vector3().subVectors(p2, p1);
+            const length = direction.length();
+            const geometry = new THREE.CylinderGeometry(0.1, 0.1, length, 8);
+            
+            // 위치 정렬 및 축 회전 계산
+            const edge = new THREE.Mesh(geometry, material);
+            edge.position.copy(new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5));
+            
+            const up = new THREE.Vector3(0, 1, 0);
+            direction.normalize();
+            edge.quaternion.setFromUnitVectors(up, direction);
+            
+            group.add(edge);
+        }
+
+        // 분자 물리 객체 초기화
+        function createMolecules() {
+            // 기존 분자 싹 치우기
+            molecules.forEach(m => scene.remove(m.mesh));
+            molecules = [];
+            
+            // 인력선 잔여분 처리 제거
+            clearIMF();
+
+            const cellCount = Math.ceil(Math.pow(MOLECULE_COUNT, 1/3));
+            const bound = config.containerSize * (config.volume / 100);
+            const spacing = (bound * 1.5) / cellCount;
+
+            // 격자 형태로 초기에 흩뿌려서 안정적인 시작 유도
+            let idx = 0;
+            for (let x = 0; x < cellCount; x++) {
+                for (let y = 0; y < cellCount; y++) {
+                    for (let z = 0; z < cellCount; z++) {
+                        if (idx >= MOLECULE_COUNT) break;
+
+                        const info = createMoleculeMesh(config.substance);
+                        
+                        // 초기 위치 격자 분배 (고체 형성 전 흩뜨림 용도)
+                        const startPos = new THREE.Vector3(
+                            (x - cellCount/2) * spacing + (Math.random() - 0.5) * 0.3,
+                            (y - cellCount/2) * spacing + (Math.random() - 0.5) * 0.3,
+                            (z - cellCount/2) * spacing + (Math.random() - 0.5) * 0.3
+                        );
+
+                        info.group.position.copy(startPos);
+                        scene.add(info.group);
+
+                        // 랜덤 방향 회전 초기화
+                        info.group.rotation.set(
+                            Math.random() * Math.PI * 2,
+                            Math.random() * Math.PI * 2,
+                            Math.random() * Math.PI * 2
+                        );
+
+                        // 속도 설정 (온도 비례)
+                        const speedScale = Math.sqrt(config.temp) * 0.015;
+                        const velocity = new THREE.Vector3(
+                            (Math.random() - 0.5) * speedScale,
+                            (Math.random() - 0.5) * speedScale,
+                            (Math.random() - 0.5) * speedScale
+                        );
+
+                        const angVel = new THREE.Vector3(
+                            (Math.random() - 0.5) * speedScale * 0.5,
+                            (Math.random() - 0.5) * speedScale * 0.5,
+                            (Math.random() - 0.5) * speedScale * 0.5
+                        );
+
+                        molecules.push({
+                            mesh: info.group,
+                            atoms: info.atoms,
+                            pos: startPos,
+                            vel: velocity,
+                            angVel: angVel,
+                            mass: config.substance === 'H2O' ? 18 : config.substance === 'HCl' ? 36.5 : config.substance === 'CO2' ? 44 : 16,
+                            latticePos: startPos.clone() // 고체 격자 고정좌표 저장용
+                        });
+
+                        idx++;
+                    }
+                }
+            }
+            
+            updateInfoCard(config.substance);
+        }
+
+        // 인력선 제거
+        function clearIMF() {
+            lineSegments.forEach(l => scene.remove(l));
+            lineSegments = [];
+        }
+
+        // 정교한 물리 루프 및 힘 상호작용
+        function updatePhysics() {
+            const bound = config.containerSize * (config.volume / 100);
+            const dt = 0.1; // 시뮬레이션 프레임 단위 시간
+            
+            // 온도 조절에 의한 상태 한계점 설정
+            let state = "액체 (Liquid)";
+            if (config.substance === 'H2O') {
+                if (config.temp < 273) state = "고체 (Ice Solid)";
+                else if (config.temp >= 373) state = "기체 (Water Vapor)";
+            } else if (config.substance === 'HCl') {
+                if (config.temp < 159) state = "고체 (Solid)";
+                else if (config.temp >= 188) state = "기체 (Gas)";
+            } else if (config.substance === 'CO2') {
+                if (config.temp < 195) state = "고체 (Dry Ice Solid)";
+                else state = "기체 (Gas)";
+            } else if (config.substance === 'CH4') {
+                if (config.temp < 91) state = "고체 (Solid)";
+                else if (config.temp >= 112) state = "기체 (Gas)";
+            }
+            
+            // UI 배지 업데이트
+            const badge = document.getElementById('phase-badge');
+            badge.innerText = state;
+            if (state.includes("고체")) {
+                badge.className = "inline-block mt-1 px-3 py-1 text-xs font-bold rounded-full bg-red-500/10 text-red-400 border border-red-500/20";
+            } else if (state.includes("액체")) {
+                badge.className = "inline-block mt-1 px-3 py-1 text-xs font-bold rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20";
+            } else {
+                badge.className = "inline-block mt-1 px-3 py-1 text-xs font-bold rounded-full bg-yellow-500/10 text-yellow-400 border border-yellow-500/20";
+            }
+
+            // 고체 상태일 때는 수축 응집력 및 격자 배열력 증폭
+            const isSolid = state.includes("고체");
+            const isGas = state.includes("기체");
+
+            // 가속도 벡터 초기화
+            const accelerations = Array(molecules.length).fill().map(() => new THREE.Vector3(0, 0, 0));
+            const angularAcc = Array(molecules.length).fill().map(() => new THREE.Vector3(0, 0, 0));
+
+            // 분자간 실시간 인력선 그릴 준비
+            clearIMF();
+            let activeIMFCount = 0;
+
+            // 1. Lennard-Jones 포텐셜 + 쿨롱 정전기 인력 모델링
+            for (let i = 0; i < molecules.length; i++) {
+                const m1 = molecules[i];
+                
+                for (let j = i + 1; j < molecules.length; j++) {
+                    const m2 = molecules[j];
+                    const distVec = new THREE.Vector3().subVectors(m2.pos, m1.pos);
+                    const r = distVec.length();
+
+                    if (r < 0.1) continue; // 중첩 에러 방지
+
+                    // 기본 인력 세기 결정 (런던 분산력은 모든 분자에 기본 존재)
+                    let baseIMF = 0.5; // Dispersion base
+                    let cutOff = 7.0;  // 힘 영향 반경 한계선
+                    let forceColor = COLORS.IMF_Dispersion;
+
+                    if (config.substance === 'H2O') {
+                        baseIMF = 4.0; // 수소 결합은 매우 강력함
+                        cutOff = 8.5;
+                        forceColor = COLORS.IMF_HBond;
+                    } else if (config.substance === 'HCl') {
+                        baseIMF = 1.8; // 쌍극자-쌍극자
+                        cutOff = 7.5;
+                        forceColor = COLORS.IMF_Dipole;
+                    } else if (config.substance === 'CO2') {
+                        baseIMF = 1.0; // 분산력 (분자량 44로 큼)
+                        cutOff = 6.5;
+                    } else if (config.substance === 'CH4') {
+                        baseIMF = 0.6; // 극도로 약한 분산력
+                        cutOff = 6.0;
+                    }
+
+                    // 가스 상태 시 분자 인력 대폭 감소시킴 (에너지 상태 높음)
+                    if (isGas) {
+                        baseIMF *= 0.1;
+                    } else if (isSolid) {
+                        baseIMF *= 2.0; // 결합 응집력 극대화
+                    }
+
+                    // 물리 힘 연산
+                    if (r < cutOff) {
+                        // 1. 척력항 (너무 가깝게 겹치지 못하게 함)
+                        const sigma = 1.8; // 분자 유효 반경
+                        const rep = Math.pow(sigma / r, 12);
+                        
+                        // 2. 인력항 (분자간 거리 감소에 따른 유인력)
+                        const att = Math.pow(sigma / r, 6) * baseIMF;
+                        
+                        const forceMagnitude = (rep - att); // 음수이면 인력, 양수이면 척력
+                        const forceVec = distVec.clone().normalize().multiplyScalar(forceMagnitude);
+
+                        accelerations[i].add(forceVec);
+                        accelerations[j].sub(forceVec);
+
+                        // 3. (옵션) 수집 및 시각 인력선 연결 (온도 및 상태 상호작용 분석을 도움)
+                        // 상호 결합 거리에 최적 도달한 인력 관계선만 렌더링
+                        const threshold = config.substance === 'H2O' ? 4.2 : 3.8;
+                        if (r < threshold && config.showForces) {
+                            activeIMFCount++;
+                            drawIMFLine(m1.pos, m2.pos, forceColor);
+                        }
+
+                        // 극성 분자일 때 특정 원자간 상호 배향 회전력(토크) 인가
+                        if (config.substance === 'H2O' || config.substance === 'HCl') {
+                            // 단순 기하학적 정전 인력 토크 구현: H원자와 O원자가 정렬되도록 토크 가함
+                            // m1의 H가 m2의 O(또는 Cl)를 정면으로 바라보도록 토크 계산
+                            const torqueScale = 0.02 * baseIMF;
+                            const m1Rotation = new THREE.Vector3(0, 0.05, 0).applyQuaternion(m1.mesh.quaternion);
+                            angularAcc[i].add(distVec.clone().cross(m1Rotation).multiplyScalar(torqueScale));
+                        }
+                    }
+                }
+            }
+
+            // 실시간 인력 결합 수 HUD 렌더링
+            document.getElementById('imf-count').innerText = activeIMFCount;
+
+            // 2. 외각 벽 바운더리 충돌 물리 및 위치 업데이트
+            let totalVelocity = 0;
+            
+            for (let i = 0; i < molecules.length; i++) {
+                const m = molecules[i];
+                
+                // 가속도를 질량으로 나누어 속도 유도 (F = ma)
+                m.vel.add(accelerations[i].multiplyScalar(dt / m.mass));
+                
+                // 각속도 업데이트
+                m.angVel.add(angularAcc[i].multiplyScalar(dt));
+
+                // 고체상태 시 원래 제자리에 잡아두는 복원 스프링 힘 제공 (결정 격자 모방)
+                if (isSolid) {
+                    const k = 0.15; // 스프링 탄성 계수
+                    const restoreForce = new THREE.Vector3().subVectors(m.latticePos, m.pos).multiplyScalar(k);
+                    m.vel.add(restoreForce);
+                }
+
+                // 온도가 낮으면 열 속도를 강제 감속(thermostat 모사)시키고, 높으면 분산 가속
+                const targetSpeed = Math.sqrt(config.temp) * 0.08;
+                const currentSpeed = m.vel.length();
+                if (currentSpeed > 0.001) {
+                    // Berendsen Thermostat 간이 구현: 서서히 목표 온도 가속도로 조율
+                    const scaling = 1.0 + (targetSpeed / currentSpeed - 1.0) * 0.15;
+                    m.vel.multiplyScalar(scaling);
+                } else {
+                    m.vel.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(targetSpeed);
+                }
+
+                // 최종 변위 계산
+                m.pos.add(m.vel.clone().multiplyScalar(dt));
+
+                // 3차원 회전 각변위 쿼터니언 업데이트
+                const deltaRot = new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(m.angVel.x * dt, m.angVel.y * dt, m.angVel.z * dt)
+                );
+                m.mesh.quaternion.multiplyQuaternions(deltaRot, m.mesh.quaternion);
+
+                // 벽 충돌 검사 (바운딩 박스)
+                const margin = 0.8;
+                const limit = bound - margin;
+
+                if (m.pos.x > limit) { m.pos.x = limit; m.vel.x *= -0.8; }
+                if (m.pos.x < -limit) { m.pos.x = -limit; m.vel.x *= -0.8; }
+                if (m.pos.y > limit) { m.pos.y = limit; m.vel.y *= -0.8; }
+                if (m.pos.y < -limit) { m.pos.y = -limit; m.vel.y *= -0.8; }
+                if (m.pos.z > limit) { m.pos.z = limit; m.vel.z *= -0.8; }
+                if (m.pos.z < -limit) { m.pos.z = -limit; m.vel.z *= -0.8; }
+
+                // 3D 뷰포트 메쉬에 위치값 업데이트 반영
+                m.mesh.position.copy(m.pos);
+
+                totalVelocity += m.vel.length();
+            }
+
+            // 평균 속력 기록
+            const avgSpeed = totalVelocity / molecules.length;
+            document.getElementById('avg-speed').innerText = (avgSpeed * 10).toFixed(2);
+        }
+
+        // 분자 상호간 인력 연결선 드로잉 함수
+        function drawIMFLine(p1, p2, colorHex) {
+            const points = [];
+            points.push(p1.clone());
+            points.push(p2.clone());
+
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            
+            // 점선(Dashed) 스타일의 머티리얼 적용
+            const material = new THREE.LineDashedMaterial({
+                color: colorHex,
+                dashSize: 0.3,
+                gapSize: 0.2,
+                linewidth: 2
+            });
+
+            const line = new THREE.Line(geometry, material);
+            line.computeLineDistances(); // 점선 렌더링에 반드시 필요
+            scene.add(line);
+            lineSegments.push(line);
+        }
+
+        // 루프 업데이트 주기 제어 애니메이션
+        function animate() {
+            requestAnimationFrame(animate);
+
+            updatePhysics();
+            
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // 이벤트 리스너 및 대화 바인딩
+        function setupEventListeners() {
+            // 물질 선택
+            document.getElementById('substance-select').addEventListener('change', function(e) {
+                config.substance = e.target.value;
+                createMolecules();
+            });
+
+            // 온도 슬라이더
+            const tempSlider = document.getElementById('temp-slider');
+            tempSlider.addEventListener('input', function(e) {
+                config.temp = parseInt(e.target.value);
+                document.getElementById('temp-val').innerText = config.temp + " K";
+            });
+
+            // 부피 슬라이더
+            const volumeSlider = document.getElementById('volume-slider');
+            volumeSlider.addEventListener('input', function(e) {
+                config.volume = parseInt(e.target.value);
+                document.getElementById('volume-val').innerText = config.volume + "%";
+                recreateBoundingBox();
+            });
+
+            // 옵션 토글 버튼들
+            const btnDipole = document.getElementById('toggle-dipole');
+            btnDipole.addEventListener('click', function() {
+                config.showDipole = !config.showDipole;
+                this.classList.toggle('bg-blue-600/20');
+                this.classList.toggle('bg-blue-600');
+                this.classList.toggle('text-blue-300');
+                this.classList.toggle('text-white');
+                createMolecules(); // 메쉬 재생성하여 화살표 조절
+            });
+
+            const btnForces = document.getElementById('toggle-forces');
+            btnForces.addEventListener('click', function() {
+                config.showForces = !config.showForces;
+                this.classList.toggle('bg-green-600/20');
+                this.classList.toggle('bg-green-600');
+                this.classList.toggle('text-green-300');
+                this.classList.toggle('text-white');
+            });
+            // 초기 켜짐으로 동기화 처리
+            btnForces.classList.add('bg-green-600');
+            btnForces.classList.remove('bg-green-600/20');
+            btnForces.classList.add('text-white');
+
+            const btnBox = document.getElementById('toggle-box');
+            btnBox.addEventListener('click', function() {
+                config.showBox = !config.showBox;
+                this.classList.toggle('bg-purple-600/20');
+                this.classList.toggle('bg-purple-600');
+                this.classList.toggle('text-purple-300');
+                this.classList.toggle('text-white');
+                recreateBoundingBox();
+            });
+            btnBox.classList.add('bg-purple-600');
+            btnBox.classList.remove('bg-purple-600/20');
+            btnBox.classList.add('text-white');
+
+            // 물리 재생성 버튼
+            document.getElementById('reset-sim').addEventListener('click', function() {
+                createMolecules();
+            });
+        }
+    </script>
+</body>
+</html>
